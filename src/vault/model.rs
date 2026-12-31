@@ -17,9 +17,6 @@ impl ItemKind {
         }
     }
 
-    pub fn is_video(self) -> bool {
-        matches!(self, ItemKind::Video)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,19 +96,6 @@ impl Index {
             .filter(|i| i.project_id == project_id)
             .map(|i| i.duration_ms)
             .sum()
-    }
-
-    /// 项目封面：取该项目下最新一条带缩略图的条目。
-    pub fn cover_thumbnail(&self, project_id: ProjectId) -> Option<&[u8]> {
-        let mut candidates: Vec<&MediaItem> = self
-            .items
-            .iter()
-            .filter(|i| i.project_id == project_id && i.thumbnail_png.is_some())
-            .collect();
-        candidates.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
-        candidates
-            .first()
-            .and_then(|i| i.thumbnail_png.as_deref())
     }
 
     /// 校验索引内部一致性。

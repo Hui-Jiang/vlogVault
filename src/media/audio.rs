@@ -124,7 +124,6 @@ impl StreamResampler {
 /// 正在采集的麦克风。`Drop` 时停止。
 pub struct AudioCapture {
     _stream: cpal::Stream,
-    pub device_rate: u32,
     pub level: Arc<AtomicU32>,
 }
 
@@ -208,7 +207,6 @@ pub fn start_mic_capture(
     stream.play().map_err(|e| format!("无法开始麦克风采集: {e}"))?;
     Ok(AudioCapture {
         _stream: stream,
-        device_rate,
         level,
     })
 }

@@ -19,15 +19,6 @@ pub struct VaultMeta {
 }
 
 impl VaultMeta {
-    pub fn new(salt: Vec<u8>) -> Self {
-        Self {
-            version: META_VERSION,
-            kdf: KdfParams::default_argon2id(),
-            salt,
-            passphrase_scheme: SCHEME.to_string(),
-        }
-    }
-
     pub fn with_kdf(salt: Vec<u8>, kdf: KdfParams) -> Self {
         Self {
             version: META_VERSION,

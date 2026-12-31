@@ -262,10 +262,6 @@ impl Vault {
         self.dir.join(item_file_name(id))
     }
 
-    pub fn item_tmp_path(&self, id: ItemId) -> PathBuf {
-        self.dir.join(format!("{:08}.enc.tmp", id))
-    }
-
     pub fn file_key_for(&self, id: ItemId) -> [u8; 32] {
         self.master.file_key(id)
     }
@@ -393,12 +389,6 @@ impl Vault {
         Ok(cipher::decrypt_bytes(&key, &enc)?)
     }
 
-    /// 按块解密条目。
-    pub fn read_item_chunk(&self, id: ItemId, chunk_index: usize) -> Result<Vec<u8>, VaultError> {
-        let enc = self.read_item_enc(id)?;
-        let key = self.master.file_key(id);
-        Ok(cipher::decrypt_chunk(&key, &enc, chunk_index)?)
-    }
 }
 
 #[cfg(test)]

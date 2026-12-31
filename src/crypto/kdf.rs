@@ -85,10 +85,6 @@ impl MasterKey {
         Ok(Self(key))
     }
 
-    pub fn expose(&self) -> &[u8; 32] {
-        &self.0
-    }
-
     fn subkey(&self, info: &str) -> [u8; 32] {
         let hk = Hkdf::<Sha256>::new(None, &self.0);
         let mut okm = [0u8; 32];
@@ -116,15 +112,15 @@ mod tests {
         let p = KdfParams::test_fast();
         let k1 = MasterKey::derive("a b c d e f g h i", &salt, &p).unwrap();
         let k2 = MasterKey::derive("a b c d e f g h i", &salt, &p).unwrap();
-        assert_eq!(k1.expose(), k2.expose());
+        assert_eq!(k1.index_key(), k2.index_key());
 
         let mut salt2 = salt;
         salt2[0] ^= 1;
         let k3 = MasterKey::derive("a b c d e f g h i", &salt2, &p).unwrap();
-        assert_ne!(k1.expose(), k3.expose());
+        assert_ne!(k1.index_key(), k3.index_key());
 
         let k4 = MasterKey::derive("a b c d e f g h j", &salt, &p).unwrap();
-        assert_ne!(k1.expose(), k4.expose());
+        assert_ne!(k1.index_key(), k4.index_key());
     }
 
     #[test]

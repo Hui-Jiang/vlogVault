@@ -7,4 +7,4 @@ pub use cipher::{
     ChunkedHeader, ChunkedWriter, CipherError, DEFAULT_CHUNK_SIZE,
 };
 pub use kdf::{KdfError, KdfParams, MasterKey};
-pub use passphrase::{build as build_passphrase, estimate_strength, StrengthLevel, StrengthReport};
+pub use passphrase::build as build_passphrase;
