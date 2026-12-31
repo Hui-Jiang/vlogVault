@@ -175,7 +175,11 @@ pub fn setup_style(ctx: &egui::Context) {
     ]
     .into();
 
-    ctx.set_style(style);
+    // 固定深色主题，并让系统浅色/深色切换都使用同一套样式，
+    // 避免原生控件（输入框、下拉框等）退回浅色默认外观。
+    ctx.set_theme(egui::ThemePreference::Dark);
+    ctx.set_style_of(egui::Theme::Dark, style.clone());
+    ctx.set_style_of(egui::Theme::Light, style);
 }
 
 // ── 基础控件 ────────────────────────────────────────────────
@@ -373,7 +377,7 @@ pub fn banner(ui: &mut Ui, tone: Tone, text: &str) {
 }
 
 /// 空状态占位卡片。
-pub fn empty_state(ui: &mut Ui, glyph: &str, title: &str, desc: &str) {
+pub fn empty_state(ui: &mut Ui, glyph: &str, title: &str) {
     card(ui, |ui| {
         ui.add_space(28.0);
         ui.vertical_centered(|ui| {
@@ -390,8 +394,6 @@ pub fn empty_state(ui: &mut Ui, glyph: &str, title: &str, desc: &str) {
             );
             ui.add_space(14.0);
             ui.label(RichText::new(title).size(16.0).color(TEXT));
-            ui.add_space(4.0);
-            ui.label(RichText::new(desc).size(13.0).color(TEXT_DIM));
         });
         ui.add_space(28.0);
     });
@@ -410,36 +412,52 @@ pub fn text_input(ui: &mut Ui, value: &mut String, hint: &str, width: f32) -> Re
 
 /// 在父容器内居中一个固定宽度的区块。
 pub fn centered_widget<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let avail = ui.available_width();
-    let pad = ((avail - width) * 0.5).max(0.0);
-    ui.horizontal(|ui| {
-        ui.add_space(pad);
-        ui.allocate_ui_with_layout(
-            Vec2::new(width, 0.0),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.set_width(width);
-                add(ui)
-            },
-        )
-        .inner
-    })
+    let avail = ui.available_size();
+    let pad = ((avail.x - width) * 0.5).max(0.0);
+    let origin = ui.available_rect_before_wrap().min + Vec2::new(pad, 0.0);
+    let max_rect = egui::Rect::from_min_size(origin, Vec2::new(width, avail.y));
+    ui.allocate_new_ui(
+        egui::UiBuilder::new()
+            .max_rect(max_rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| {
+            ui.set_width(width);
+            add(ui)
+        },
+    )
     .inner
 }
 
-/// 居中的最大宽度内容列。
+/// 居中的最大宽度内容列（保留父容器全部可用高度，供内部滚动区使用）。
 pub fn page_column<R>(ui: &mut Ui, max_width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let avail = ui.available_width();
-    let width = avail.min(max_width);
-    let pad = ((avail - width) * 0.5).max(0.0);
-    ui.horizontal(|ui| {
-        ui.add_space(pad);
-        ui.vertical(|ui| {
+    let avail = ui.available_size();
+    let width = avail.x.min(max_width);
+    let pad = ((avail.x - width) * 0.5).max(0.0);
+    let origin = ui.available_rect_before_wrap().min + Vec2::new(pad, 0.0);
+    let max_rect = egui::Rect::from_min_size(origin, Vec2::new(width, avail.y));
+    ui.allocate_new_ui(
+        egui::UiBuilder::new()
+            .max_rect(max_rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| {
             ui.set_width(width);
             add(ui)
-        })
-        .inner
-    })
+        },
+    )
+    .inner
+}
+
+/// 占满一行、内容靠右排列（用于卡片底部操作栏，避免在滚动区域内被拉伸）。
+pub fn actions_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = Vec2::new(
+        ui.available_width(),
+        ui.spacing().interact_size.y.max(34.0),
+    );
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::right_to_left(egui::Align::Center),
+        add,
+    )
     .inner
 }
 

@@ -6,6 +6,6 @@ pub mod overlay;
 pub mod player;
 pub mod recorder;
 
-pub use overlay::{OverlayConfig, OverlayPosition, OverlayRenderer, RgbaFrame};
+pub use overlay::{OverlayConfig, OverlayRenderer, RgbaFrame};
 pub use player::{start_playback, PlaybackSession};
 pub use recorder::{PreviewSession, RecordingResult};

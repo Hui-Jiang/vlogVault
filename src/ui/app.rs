@@ -5,9 +5,9 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Layout, Margin, RichText, Stroke,
 };
 
-use crate::crypto::passphrase::{self, StrengthLevel, WORD_COUNT};
+use crate::crypto::passphrase::{self, WORD_COUNT};
 use crate::media::{
-    start_playback, OverlayConfig, OverlayPosition, PlaybackSession, PreviewSession,
+    start_playback, OverlayConfig, PlaybackSession, PreviewSession,
 };
 use crate::ui::theme::{self, Btn, Tone};
 use crate::vault::{item_file_name, ItemId, ItemKind, MediaItem, ProjectId, Vault};
@@ -15,7 +15,6 @@ use zeroize::Zeroize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
-    Start,
     CreateVault,
     Unlock,
     Projects,
@@ -51,7 +50,6 @@ pub struct VaultApp {
     delete_confirm: Option<ProjectId>,
     delete_item_confirm: Option<u32>,
 
-    overlay: OverlayConfig,
     preview_texture: Option<egui::TextureHandle>,
     preview_session: Option<PreviewSession>,
     playback: Option<PlaybackSession>,
@@ -68,8 +66,13 @@ impl VaultApp {
         configure_fonts(&cc.egui_ctx);
         theme::setup_style(&cc.egui_ctx);
         let default_dir = default_vault_dir();
+        let vault_exists = Path::new(&default_dir).join(crate::vault::META_FILE).exists();
         Self {
-            screen: Screen::Start,
+            screen: if vault_exists {
+                Screen::Unlock
+            } else {
+                Screen::CreateVault
+            },
             vault: None,
             vault_dir: default_dir,
             create_words: empty_words(),
@@ -85,7 +88,6 @@ impl VaultApp {
             rename_target: None,
             delete_confirm: None,
             delete_item_confirm: None,
-            overlay: OverlayConfig::default(),
             preview_texture: None,
             preview_session: None,
             playback: None,
@@ -130,70 +132,7 @@ impl VaultApp {
         self.screen = Screen::Projects;
     }
 
-    // ── 顶栏 / 状态栏 ────────────────────────────────────────
-
-    fn top_bar(&mut self, ctx: &egui::Context) {
-        let vault_dir = self.vault.as_ref().map(|v| v.dir().display().to_string());
-        let remaining = self
-            .auto_lock_secs
-            .saturating_sub(self.last_activity.elapsed().as_secs());
-        egui::TopBottomPanel::top("top_bar")
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::BAR_BG)
-                    .inner_margin(Margin::symmetric(24, 0)),
-            )
-            .show(ctx, |ui| {
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    theme::logo(ui, 32.0);
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("vLogVault").size(19.0).color(theme::TEXT));
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("私密加密录像本").size(12.5).color(theme::TEXT_DIM));
-                    if let Some(dir) = &vault_dir {
-                        ui.add_space(14.0);
-                        theme::chip(
-                            ui,
-                            &format!("保险箱 · {}", dir),
-                            theme::TEXT_DIM,
-                            theme::SURFACE,
-                            theme::BORDER,
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if theme::button(ui, Btn::Secondary, "立即锁定", 84.0, 30.0).clicked() {
-                                self.lock("已手动锁定");
-                            }
-                            ui.add_space(10.0);
-                            ui.label(
-                                RichText::new(format!(
-                                    "{:02}:{:02} 后自动上锁",
-                                    remaining / 60,
-                                    remaining % 60
-                                ))
-                                .size(12.5)
-                                .color(theme::TEXT_DIM),
-                            );
-                        });
-                    } else {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(
-                                RichText::new("本地离线  ·  AES-256")
-                                    .size(12.5)
-                                    .color(theme::TEXT_FAINT),
-                            );
-                        });
-                    }
-                });
-                ui.add_space(12.0);
-                let rect = ui.max_rect();
-                ui.painter().hline(
-                    rect.x_range(),
-                    rect.bottom() - 0.5,
-                    Stroke::new(1.0_f32, theme::BORDER_SOFT),
-                );
-            });
-    }
+    // ── 状态栏 ──────────────────────────────────────────────
 
     fn status_bar(&mut self, ctx: &egui::Context) {
         let Some(status) = self.status.clone() else {
@@ -213,87 +152,6 @@ impl VaultApp {
             });
     }
 
-    // ── 首页 ────────────────────────────────────────────────
-
-    fn ui_start(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                theme::page_column(ui, 820.0, |ui| {
-                    let top = (ui.available_height() * 0.09).clamp(28.0, 84.0);
-                    ui.add_space(top);
-                    ui.vertical_centered(|ui| {
-                        theme::logo(ui, 62.0);
-                        ui.add_space(20.0);
-                        ui.label(RichText::new("私密加密录像本").size(32.0).color(theme::TEXT));
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new(
-                                "自己录、自己看。按项目归类，画面带日期时间水印，音视频全程加密、不落明文。",
-                            )
-                            .size(14.0)
-                            .color(theme::TEXT_DIM),
-                        );
-                        ui.add_space(12.0);
-                        ui.label(
-                            RichText::new(
-                                "AES-256 分块加密   ·   明文不落盘   ·   离线可用   ·   可随身携带",
-                            )
-                            .size(12.5)
-                            .color(theme::ACCENT),
-                        );
-                    });
-                    ui.add_space(34.0);
-                    theme::centered_widget(ui, 434.0, |ui| {
-                        ui.spacing_mut().item_spacing.x = 14.0;
-                        ui.horizontal(|ui| {
-                            if theme::button(ui, Btn::Primary, "创建新保险箱", 210.0, 46.0)
-                                .clicked()
-                            {
-                                self.create_words = empty_words();
-                                self.create_confirm = empty_words();
-                                self.create_phase = CreatePhase::Enter;
-                                self.create_error = None;
-                                self.screen = Screen::CreateVault;
-                            }
-                            if theme::button(ui, Btn::Secondary, "打开已有保险箱", 210.0, 46.0)
-                                .clicked()
-                            {
-                                self.unlock_words = empty_words();
-                                self.unlock_error = None;
-                                self.failed_attempts = 0;
-                                self.cooldown_until = None;
-                                self.status = None;
-                                self.screen = Screen::Unlock;
-                            }
-                        });
-                    });
-                    ui.add_space(34.0);
-                    theme::centered_widget(ui, 620.0, |ui| {
-                        theme::card(ui, |ui| {
-                            ui.label(
-                                RichText::new("保险箱文件夹").size(12.5).color(theme::TEXT_DIM),
-                            );
-                            ui.add_space(6.0);
-                            theme::text_input(
-                                ui,
-                                &mut self.vault_dir,
-                                "vault 文件夹路径",
-                                ui.available_width(),
-                            );
-                            ui.add_space(6.0);
-                            ui.label(
-                                RichText::new("默认位于程序所在目录的 vault 文件夹，可改为任意可写路径。")
-                                    .size(12.0)
-                                    .color(theme::TEXT_FAINT),
-                            );
-                        });
-                    });
-                    ui.add_space(48.0);
-                });
-            });
-    }
-
     // ── 创建保险箱 ──────────────────────────────────────────
 
     fn ui_create_vault(&mut self, ui: &mut egui::Ui) {
@@ -301,36 +159,14 @@ impl VaultApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 theme::page_column(ui, theme::NARROW_MAX + 20.0, |ui| {
-                    ui.add_space(22.0);
-                    if theme::button(ui, Btn::Ghost, "← 返回", 0.0, 30.0).clicked() {
-                        self.wipe_create_inputs();
-                        self.screen = Screen::Start;
-                    }
-                    ui.add_space(12.0);
+                    ui.add_space(28.0);
                     ui.label(RichText::new("创建保险箱").size(26.0).color(theme::TEXT));
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new("设置 9 个词组成的唯一口令。口令只存在于你的记忆里，应用不保存、不上传。")
-                            .size(13.5)
-                            .color(theme::TEXT_DIM),
-                    );
                     ui.add_space(18.0);
                     theme::banner(
                         ui,
                         Tone::Warn,
-                        "口令丢失 = 数据永久无法恢复（无后门、无找回）；口令创建时设定一次，不可修改。",
+                        "口令丢失 = 数据永久无法恢复；口令创建时设定一次，不可修改。",
                     );
-                    ui.add_space(14.0);
-                    theme::card(ui, |ui| {
-                        ui.label(RichText::new("存放位置").size(12.5).color(theme::TEXT_DIM));
-                        ui.add_space(6.0);
-                        theme::text_input(
-                            ui,
-                            &mut self.vault_dir,
-                            "vault 文件夹路径",
-                            ui.available_width(),
-                        );
-                    });
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
                         match self.create_phase {
@@ -374,19 +210,21 @@ impl VaultApp {
                     theme::card(ui, |ui| match self.create_phase {
                         CreatePhase::Enter => {
                             ui.label(
-                                RichText::new("请自己构思 9 个词并逐词输入（应用不生成、不推荐、不提供词表）")
-                                    .size(13.0)
+                                RichText::new("建议输入 9 个容易记住的英文单词，例如：apple")
+                                    .size(12.5)
                                     .color(theme::TEXT_DIM),
                             );
-                            ui.add_space(12.0);
+                            ui.add_space(10.0);
                             word_inputs(ui, "create_words", &mut self.create_words);
-                            ui.add_space(14.0);
-                            let report = passphrase::estimate_strength(&self.create_words);
-                            strength_ui(ui, &report);
                             ui.add_space(16.0);
-                            if theme::button(ui, Btn::Primary, "下一步：确认口令  →", 200.0, 40.0)
-                                .clicked()
-                            {
+                            let ready = all_words_filled(&self.create_words);
+                            let clicked = ui
+                                .add_enabled_ui(ready, |ui| {
+                                    theme::button(ui, Btn::Primary, "下一步：确认口令  →", 200.0, 40.0)
+                                })
+                                .inner
+                                .clicked();
+                            if clicked {
                                 self.create_error = None;
                                 match passphrase::build(&self.create_words) {
                                     Ok(_) => {
@@ -398,18 +236,17 @@ impl VaultApp {
                             }
                         }
                         CreatePhase::Confirm => {
-                            ui.label(
-                                RichText::new("请再逐词输入一遍全部 9 个词，确认没有手误")
-                                    .size(13.0)
-                                    .color(theme::TEXT_DIM),
-                            );
-                            ui.add_space(12.0);
                             word_inputs(ui, "create_confirm", &mut self.create_confirm);
                             ui.add_space(16.0);
                             ui.horizontal(|ui| {
-                                if theme::button(ui, Btn::Primary, "创建保险箱", 150.0, 40.0)
-                                    .clicked()
-                                {
+                                let ready = all_words_filled(&self.create_confirm);
+                                let clicked = ui
+                                    .add_enabled_ui(ready, |ui| {
+                                        theme::button(ui, Btn::Primary, "创建保险箱", 150.0, 40.0)
+                                    })
+                                    .inner
+                                    .clicked();
+                                if clicked {
                                     self.create_error = None;
                                     match (
                                         passphrase::build(&self.create_words),
@@ -489,30 +326,9 @@ impl VaultApp {
                     theme::centered_widget(ui, 700.0, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.label(RichText::new("解锁保险箱").size(25.0).color(theme::TEXT));
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new("逐词输入你的 9 个词口令")
-                                    .size(13.0)
-                                    .color(theme::TEXT_DIM),
-                            );
                         });
                         ui.add_space(18.0);
                         theme::card(ui, |ui| {
-                            ui.label(
-                                RichText::new("保险箱文件夹").size(12.5).color(theme::TEXT_DIM),
-                            );
-                            ui.add_space(6.0);
-                            theme::text_input(
-                                ui,
-                                &mut self.vault_dir,
-                                "vault 文件夹路径",
-                                ui.available_width(),
-                            );
-                            ui.add_space(16.0);
-                            ui.label(
-                                RichText::new("口令（9 个词）").size(12.5).color(theme::TEXT_DIM),
-                            );
-                            ui.add_space(10.0);
                             word_inputs(ui, "unlock_words", &mut self.unlock_words);
                             ui.add_space(16.0);
 
@@ -536,8 +352,9 @@ impl VaultApp {
                             }
 
                             ui.horizontal(|ui| {
+                                let ready = all_words_filled(&self.unlock_words);
                                 let clicked = ui
-                                    .add_enabled_ui(!cooling, |ui| {
+                                    .add_enabled_ui(!cooling && ready, |ui| {
                                         theme::button(ui, Btn::Primary, "解锁", 180.0, 42.0)
                                     })
                                     .inner
@@ -572,13 +389,6 @@ impl VaultApp {
                                         }
                                     }
                                 }
-                                ui.add_space(8.0);
-                                if theme::button(ui, Btn::Ghost, "← 返回首页", 0.0, 42.0)
-                                    .clicked()
-                                {
-                                    self.unlock_error = None;
-                                    self.screen = Screen::Start;
-                                }
                             });
                             if let Some(err) = &self.unlock_error {
                                 ui.add_space(12.0);
@@ -612,23 +422,29 @@ impl VaultApp {
                 )
             })
             .collect();
-        let total_items: usize = rows.iter().map(|r| r.2).sum();
-        let total_ms: u64 = rows.iter().map(|r| r.3).sum();
-
         theme::page_column(ui, theme::PAGE_MAX, |ui| {
             ui.add_space(24.0);
-            ui.label(RichText::new("项目").size(26.0).color(theme::TEXT));
-            ui.add_space(5.0);
-            ui.label(
-                RichText::new(format!(
-                    "共 {} 个项目 · {} 个条目 · 总时长 {}",
-                    rows.len(),
-                    total_items,
-                    fmt_duration(total_ms)
-                ))
-                .size(13.0)
-                .color(theme::TEXT_DIM),
-            );
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("项目").size(26.0).color(theme::TEXT));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::button(ui, Btn::Secondary, "立即锁定", 92.0, 32.0).clicked() {
+                        self.lock("已手动锁定");
+                    }
+                    ui.add_space(10.0);
+                    let remaining = self
+                        .auto_lock_secs
+                        .saturating_sub(self.last_activity.elapsed().as_secs());
+                    ui.label(
+                        RichText::new(format!(
+                            "{:02}:{:02} 后自动上锁",
+                            remaining / 60,
+                            remaining % 60
+                        ))
+                        .size(12.5)
+                        .color(theme::TEXT_DIM),
+                    );
+                });
+            });
             ui.add_space(16.0);
 
             theme::card(ui, |ui| {
@@ -708,12 +524,7 @@ impl VaultApp {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     if rows.is_empty() {
-                        theme::empty_state(
-                            ui,
-                            "◆",
-                            "还没有项目",
-                            "在上方输入名称并新建项目，进入后即可开始录制加密录像。",
-                        );
+                        theme::empty_state(ui, "◆", "还没有项目");
                         return;
                     }
                     let mut rename_save: Option<(ProjectId, String)> = None;
@@ -775,7 +586,7 @@ impl VaultApp {
                                     });
                                 });
                                 ui.add_space(12.0);
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                theme::actions_row(ui, |ui| {
                                     if theme::button(ui, Btn::DangerGhost, "删除", 0.0, 30.0)
                                         .clicked()
                                     {
@@ -859,12 +670,6 @@ impl VaultApp {
                         .size(13.0)
                         .color(theme::TEXT_DIM),
                     );
-                    ui.add_space(3.0);
-                    ui.label(
-                        RichText::new("拍摄/录音内容将直接加密保存到当前项目")
-                            .size(12.0)
-                            .color(theme::TEXT_FAINT),
-                    );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if theme::button(ui, Btn::Primary, "● 开始录制", 136.0, 40.0).clicked() {
@@ -878,12 +683,7 @@ impl VaultApp {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     if items.is_empty() {
-                        theme::empty_state(
-                            ui,
-                            "◎",
-                            "该项目还没有内容",
-                            "点击右上角「开始录制」，录完后会自动加密保存到这里。",
-                        );
+                        theme::empty_state(ui, "◎", "该项目还没有内容");
                         return;
                     }
                     for item in &items {
@@ -932,7 +732,7 @@ impl VaultApp {
                                 });
                             });
                             ui.add_space(12.0);
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            theme::actions_row(ui, |ui| {
                                 if self.delete_item_confirm != Some(item.id) {
                                     if theme::button(ui, Btn::DangerGhost, "删除", 0.0, 30.0)
                                         .clicked()
@@ -1036,14 +836,9 @@ impl VaultApp {
         if need_new {
             self.preview_session = Some(PreviewSession::start(
                 project.name.clone(),
-                self.overlay.clone(),
+                OverlayConfig::default(),
             ));
             self.record_error = None;
-        }
-        if let Some(s) = &self.preview_session {
-            if let Ok(mut g) = s.overlay_cfg.lock() {
-                *g = self.overlay.clone();
-            }
         }
 
         let (camera_ok, camera_error, audio_ok, audio_error, level, dims, is_recording, rec_elapsed) = {
@@ -1082,12 +877,6 @@ impl VaultApp {
                         RichText::new(format!("录制 · {}", project.name))
                             .size(24.0)
                             .color(theme::TEXT),
-                    );
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(format!("拍摄/录音内容将直接加密保存到项目「{}」", project.name))
-                            .size(13.0)
-                            .color(theme::TEXT_DIM),
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1135,115 +924,9 @@ impl VaultApp {
             }
             ui.add_space(4.0);
 
-            ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(388.0);
-                    // 叠加配置
-                    theme::card(ui, |ui| {
-                        ui.label(RichText::new("画面信息叠加").size(15.0).color(theme::TEXT));
-                        ui.add_space(3.0);
-                        ui.label(
-                            RichText::new("烧录进视频画面 · 预览与录像所见即所得")
-                                .size(12.0)
-                                .color(theme::TEXT_FAINT),
-                        );
-                        ui.add_space(12.0);
-                        ui.add_enabled_ui(!is_recording, |ui| {
-                            ui.checkbox(
-                                &mut self.overlay.enabled,
-                                RichText::new("启用叠加").size(13.5),
-                            );
-                            ui.add_enabled_ui(self.overlay.enabled, |ui| {
-                                ui.add_space(2.0);
-                                ui.checkbox(
-                                    &mut self.overlay.show_date,
-                                    RichText::new("日期（YYYY-MM-DD）").size(13.0),
-                                );
-                                ui.checkbox(
-                                    &mut self.overlay.show_time,
-                                    RichText::new("时间（HH:MM:SS，实时更新）").size(13.0),
-                                );
-                                ui.checkbox(
-                                    &mut self.overlay.show_project,
-                                    RichText::new("项目名称").size(13.0),
-                                );
-                                ui.checkbox(
-                                    &mut self.overlay.show_rec,
-                                    RichText::new("REC 标识").size(13.0),
-                                );
-                                ui.add_space(8.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("位置").size(12.5).color(theme::TEXT_DIM),
-                                    );
-                                    egui::ComboBox::from_id_salt("overlay_pos")
-                                        .width(150.0)
-                                        .selected_text(
-                                            RichText::new(self.overlay.position.label()).size(13.0),
-                                        )
-                                        .show_ui(ui, |ui| {
-                                            for pos in [
-                                                OverlayPosition::TopLeft,
-                                                OverlayPosition::TopRight,
-                                                OverlayPosition::BottomLeft,
-                                                OverlayPosition::BottomRight,
-                                            ] {
-                                                ui.selectable_value(
-                                                    &mut self.overlay.position,
-                                                    pos,
-                                                    pos.label(),
-                                                );
-                                            }
-                                        });
-                                });
-                                ui.add_space(4.0);
-                                ui.add(
-                                    egui::Slider::new(&mut self.overlay.font_size, 12.0..=64.0)
-                                        .text("字号"),
-                                );
-                                ui.add_space(2.0);
-                                let mut tc = egui::Color32::from_rgba_unmultiplied(
-                                    self.overlay.text_color[0],
-                                    self.overlay.text_color[1],
-                                    self.overlay.text_color[2],
-                                    self.overlay.text_color[3],
-                                );
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("文字颜色").size(12.5).color(theme::TEXT_DIM),
-                                    );
-                                    if ui.color_edit_button_srgba(&mut tc).changed() {
-                                        self.overlay.text_color = tc.to_array();
-                                    }
-                                });
-                                let mut bg = egui::Color32::from_rgba_unmultiplied(
-                                    self.overlay.background[0],
-                                    self.overlay.background[1],
-                                    self.overlay.background[2],
-                                    self.overlay.background[3],
-                                );
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("背景条颜色")
-                                            .size(12.5)
-                                            .color(theme::TEXT_DIM),
-                                    );
-                                    if ui.color_edit_button_srgba(&mut bg).changed() {
-                                        self.overlay.background = bg.to_array();
-                                    }
-                                });
-                            });
-                        });
-                        if is_recording {
-                            ui.add_space(10.0);
-                            ui.label(
-                                RichText::new("录制中不可修改叠加配置")
-                                    .size(12.0)
-                                    .color(theme::TEXT_FAINT),
-                            );
-                        }
-                    });
-                    ui.add_space(14.0);
                     // 麦克风与录制控制
                     theme::card(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -1305,12 +988,6 @@ impl VaultApp {
                             if clicked {
                                 self.start_recording_click(project_id);
                             }
-                            ui.add_space(6.0);
-                            ui.label(
-                                RichText::new("停止后条目自动加密保存到当前项目")
-                                    .size(12.0)
-                                    .color(theme::TEXT_FAINT),
-                            );
                         }
                         if let Some(e) = &self.record_error {
                             ui.add_space(10.0);
@@ -1323,12 +1000,6 @@ impl VaultApp {
                     let right_w = ui.available_width();
                     ui.set_width(right_w);
                     ui.label(RichText::new("实时预览").size(15.0).color(theme::TEXT));
-                    ui.add_space(3.0);
-                    ui.label(
-                        RichText::new("已合成叠加层，与录制内容一致")
-                            .size(12.0)
-                            .color(theme::TEXT_FAINT),
-                    );
                     ui.add_space(10.0);
                     self.update_record_preview(ui.ctx());
                     theme::card_pad(ui, 12.0, |ui| {
@@ -1566,12 +1237,7 @@ impl VaultApp {
                 )
             });
             let Some((has_video, finished, pos, dur, err, frame)) = snapshot else {
-                theme::empty_state(
-                    ui,
-                    "◇",
-                    "未在播放",
-                    "请从项目列表选择一条录像开始回放。",
-                );
+                theme::empty_state(ui, "◇", "未在播放");
                 return;
             };
             if let Some(err) = err {
@@ -1730,7 +1396,6 @@ impl eframe::App for VaultApp {
             }
         }
 
-        self.top_bar(ctx);
         self.status_bar(ctx);
         egui::CentralPanel::default()
             .frame(
@@ -1739,7 +1404,6 @@ impl eframe::App for VaultApp {
                     .inner_margin(Margin::ZERO),
             )
             .show(ctx, |ui| match self.screen {
-                Screen::Start => self.ui_start(ui),
                 Screen::CreateVault => self.ui_create_vault(ui),
                 Screen::Unlock => self.ui_unlock(ui),
                 Screen::Projects => self.ui_projects(ui),
@@ -1802,94 +1466,72 @@ fn default_vault_dir() -> String {
 }
 
 fn word_inputs(ui: &mut egui::Ui, id_source: &str, words: &mut [String; WORD_COUNT]) {
+    let gap = 14.0_f32;
+    let label_h = 18.0_f32;
+    let label_gap = 4.0_f32;
+    let field_h = 36.0_f32;
+    let row_gap = 10.0_f32;
     let content_w = ui.available_width();
-    let col_text_w = ((content_w - 32.0) / 3.0 - 24.0).clamp(110.0, 250.0);
-    egui::Grid::new(format!("{id_source}_grid"))
-        .num_columns(3)
-        .spacing([16.0, 12.0])
-        .show(ui, |ui| {
-            for i in 0..WORD_COUNT {
-                let id = egui::Id::new((id_source, i));
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(format!("词 {}", i + 1))
-                            .size(11.5)
-                            .color(theme::TEXT_FAINT),
-                    );
-                    ui.add_space(4.0);
-                    let resp = ui.add(
-                        egui::TextEdit::singleline(&mut words[i])
-                            .id(id)
-                            .hint_text(RichText::new("输入").color(theme::TEXT_FAINT))
-                            .desired_width(col_text_w)
-                            .margin(Margin::symmetric(10, 8))
-                            .text_color(theme::TEXT),
-                    );
-                    let mut advance = false;
-                    if resp.changed() {
-                        if let Some(pos) = words[i].find(char::is_whitespace) {
-                            let first = words[i][..pos].trim().to_string();
-                            let rest = words[i][pos..].trim().to_string();
-                            words[i] = first;
-                            if !rest.is_empty() && i + 1 < WORD_COUNT {
-                                if words[i + 1].trim().is_empty() {
-                                    words[i + 1] = rest;
-                                } else {
-                                    words[i + 1] = format!("{} {}", rest, words[i + 1].trim());
-                                }
-                            }
-                            advance = true;
-                        }
-                    }
-                    if resp.lost_focus() && ui.input(|inp| inp.key_pressed(egui::Key::Enter)) {
-                        advance = true;
-                    }
-                    if advance && i + 1 < WORD_COUNT {
-                        ui.memory_mut(|m| m.request_focus(egui::Id::new((id_source, i + 1))));
-                    }
-                });
-                if i % 3 == 2 {
-                    ui.end_row();
-                }
-            }
-        });
-}
+    let field_w = ((content_w - gap * 2.0) / 3.0).floor().max(80.0);
+    let row_h = label_h + label_gap + field_h;
+    let grid_w = field_w * 3.0 + gap * 2.0;
+    let grid_h = row_h * 3.0 + row_gap * 2.0;
+    let (grid_rect, _) = ui.allocate_exact_size(egui::vec2(grid_w, grid_h), egui::Sense::hover());
 
-fn strength_ui(ui: &mut egui::Ui, report: &passphrase::StrengthReport) {
-    let color = match report.level {
-        StrengthLevel::Weak => theme::DANGER,
-        StrengthLevel::Fair => theme::WARN,
-        StrengthLevel::Good => theme::SUCCESS,
-        StrengthLevel::Strong => theme::ACCENT,
-    };
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("口令强度").size(12.5).color(theme::TEXT_DIM));
-        ui.label(
-            RichText::new(report.level.label())
-                .size(12.5)
-                .color(color)
-                .strong(),
+    for i in 0..WORD_COUNT {
+        let row = i / 3;
+        let col = i % 3;
+        let cell_x = grid_rect.min.x + col as f32 * (field_w + gap);
+        let cell_y = grid_rect.min.y + row as f32 * (row_h + row_gap);
+        ui.painter().text(
+            egui::pos2(cell_x + 2.0, cell_y + label_h * 0.5),
+            Align2::LEFT_CENTER,
+            format!("词 {}", i + 1),
+            FontId::proportional(11.5),
+            theme::TEXT_FAINT,
         );
-        ui.label(
-            RichText::new(format!("粗略估算约 {:.0} bit", report.estimated_bits))
-                .size(12.0)
-                .color(theme::TEXT_FAINT),
+        let field_rect = egui::Rect::from_min_size(
+            egui::pos2(cell_x, cell_y + label_h + label_gap),
+            egui::vec2(field_w, field_h),
         );
-    });
-    ui.add_space(6.0);
-    let w = ui.available_width().min(420.0);
-    let frac = (report.estimated_bits / 120.0).clamp(0.06, 1.0);
-    theme::meter(ui, frac, color, 6.0, w);
-    if !report.hints.is_empty() {
-        ui.add_space(6.0);
-        for hint in &report.hints {
-            ui.label(
-                RichText::new(format!("· {}", hint))
-                    .size(12.0)
-                    .color(theme::TEXT_FAINT),
-            );
+        let id = egui::Id::new((id_source, i));
+        let resp = ui.put(
+            field_rect,
+            egui::TextEdit::singleline(&mut words[i])
+                .id(id)
+                .hint_text(RichText::new("输入").color(theme::TEXT_FAINT))
+                .password(true)
+                .desired_width(field_w)
+                .margin(Margin::symmetric(10, 8))
+                .text_color(theme::TEXT),
+        );
+        let mut advance = false;
+        if resp.changed() {
+            if let Some(pos) = words[i].find(char::is_whitespace) {
+                let first = words[i][..pos].trim().to_string();
+                let rest = words[i][pos..].trim().to_string();
+                words[i] = first;
+                if !rest.is_empty() && i + 1 < WORD_COUNT {
+                    if words[i + 1].trim().is_empty() {
+                        words[i + 1] = rest;
+                    } else {
+                        words[i + 1] = format!("{} {}", rest, words[i + 1].trim());
+                    }
+                }
+                advance = true;
+            }
+        }
+        if resp.lost_focus() && ui.input(|inp| inp.key_pressed(egui::Key::Enter)) {
+            advance = true;
+        }
+        if advance && i + 1 < WORD_COUNT {
+            ui.memory_mut(|m| m.request_focus(egui::Id::new((id_source, i + 1))));
         }
     }
+}
+
+fn all_words_filled(words: &[String; WORD_COUNT]) -> bool {
+    words.iter().all(|w| !w.trim().is_empty())
 }
 
 fn fmt_duration(ms: u64) -> String {

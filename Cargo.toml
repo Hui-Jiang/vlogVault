@@ -21,6 +21,9 @@ kessel-video = { version = "0.1", default-features = false, features = ["windows
 ruaac = "0.2"
 cpal = "0.17"
 
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
 [profile.release]
 opt-level = "s"
 lto = true

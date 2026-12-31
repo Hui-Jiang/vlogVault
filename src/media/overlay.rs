@@ -44,34 +44,12 @@ impl RgbaFrame {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OverlayPosition {
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
-}
-
-impl OverlayPosition {
-    pub fn label(self) -> &'static str {
-        match self {
-            OverlayPosition::TopLeft => "左上",
-            OverlayPosition::TopRight => "右上",
-            OverlayPosition::BottomLeft => "左下",
-            OverlayPosition::BottomRight => "右下",
-        }
-    }
-}
-
 /// 画面叠加信息配置（烧录进视频画面，预览与录像一致）。
+///
+/// 固定版式：日期左上角、时间左下角、项目名称右上角，字号默认 50，
+/// 白字 + 半透明黑底。
 #[derive(Debug, Clone)]
 pub struct OverlayConfig {
-    pub enabled: bool,
-    pub show_date: bool,
-    pub show_time: bool,
-    pub show_project: bool,
-    pub show_rec: bool,
-    pub position: OverlayPosition,
     pub font_size: f32,
     /// 文字颜色 RGBA
     pub text_color: [u8; 4],
@@ -84,13 +62,7 @@ pub struct OverlayConfig {
 impl Default for OverlayConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
-            show_date: true,
-            show_time: true,
-            show_project: true,
-            show_rec: false,
-            position: OverlayPosition::TopLeft,
-            font_size: 28.0,
+            font_size: 50.0,
             text_color: [255, 255, 255, 255],
             background: [0, 0, 0, 150],
             margin: 16,
@@ -152,7 +124,42 @@ impl OverlayRenderer {
         }
     }
 
-    /// 把配置的叠加信息合成到 `frame` 上（原地修改像素）。
+    fn draw_label(
+        &self,
+        frame: &mut RgbaFrame,
+        text: &str,
+        box_x: f32,
+        box_y: f32,
+        font_size: f32,
+        cfg: &OverlayConfig,
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        let pad = cfg.padding as f32;
+        let line_height = font_size * 1.35;
+        let box_w = self.measure_width(text, font_size) + pad * 2.0;
+        let box_h = line_height + pad * 2.0;
+        fill_rect(
+            frame,
+            box_x.round() as i32,
+            box_y.round() as i32,
+            box_w.ceil() as i32,
+            box_h.ceil() as i32,
+            cfg.background,
+        );
+        self.draw_text(
+            frame,
+            text,
+            box_x + pad,
+            box_y + pad + font_size * 0.88,
+            font_size,
+            cfg.text_color,
+        );
+    }
+
+    /// 把叠加信息合成到 `frame` 上（原地修改像素）：
+    /// 日期左上角、时间左下角、项目名称右上角。
     pub fn compose(
         &self,
         frame: &mut RgbaFrame,
@@ -160,65 +167,30 @@ impl OverlayRenderer {
         project_name: &str,
         now: DateTime<Local>,
     ) {
-        if !cfg.enabled || frame.width == 0 || frame.height == 0 {
+        if frame.width == 0 || frame.height == 0 {
             return;
         }
-        let mut lines: Vec<String> = Vec::new();
-        if cfg.show_date {
-            lines.push(now.format("%Y-%m-%d").to_string());
-        }
-        if cfg.show_time {
-            lines.push(now.format("%H:%M:%S").to_string());
-        }
-        if cfg.show_project && !project_name.is_empty() {
-            lines.push(project_name.to_string());
-        }
-        if cfg.show_rec {
-            lines.push("REC".to_string());
-        }
-        if lines.is_empty() {
-            return;
-        }
-
         let font_size = cfg.font_size.max(8.0);
-        let line_height = font_size * 1.35;
-        let text_w = lines
-            .iter()
-            .map(|l| self.measure_width(l, font_size))
-            .fold(0.0f32, f32::max);
-        let text_h = line_height * lines.len() as f32;
-
         let pad = cfg.padding as f32;
         let margin = cfg.margin as f32;
-        let box_w = text_w + pad * 2.0;
-        let box_h = text_h + pad * 2.0;
+        let box_h = font_size * 1.35 + pad * 2.0;
+        let frame_w = frame.width as f32;
+        let frame_h = frame.height as f32;
 
-        let box_x = match cfg.position {
-            OverlayPosition::TopLeft | OverlayPosition::BottomLeft => margin,
-            OverlayPosition::TopRight | OverlayPosition::BottomRight => {
-                (frame.width as f32 - margin - box_w).max(0.0)
-            }
-        };
-        let box_y = match cfg.position {
-            OverlayPosition::TopLeft | OverlayPosition::TopRight => margin,
-            OverlayPosition::BottomLeft | OverlayPosition::BottomRight => {
-                (frame.height as f32 - margin - box_h).max(0.0)
-            }
-        };
+        // 日期：左上角
+        let date = now.format("%Y-%m-%d").to_string();
+        self.draw_label(frame, &date, margin, margin, font_size, cfg);
 
-        fill_rect(
-            frame,
-            box_x as i32,
-            box_y as i32,
-            box_w.ceil() as i32,
-            box_h.ceil() as i32,
-            cfg.background,
-        );
+        // 时间：左下角
+        let time = now.format("%H:%M:%S").to_string();
+        let time_y = (frame_h - margin - box_h).max(0.0);
+        self.draw_label(frame, &time, margin, time_y, font_size, cfg);
 
-        let mut baseline = box_y + pad + font_size * 0.88;
-        for line in &lines {
-            self.draw_text(frame, line, box_x + pad, baseline, font_size, cfg.text_color);
-            baseline += line_height;
+        // 项目名称：右上角
+        if !project_name.is_empty() {
+            let box_w = self.measure_width(project_name, font_size) + pad * 2.0;
+            let x = (frame_w - margin - box_w).max(0.0);
+            self.draw_label(frame, project_name, x, margin, font_size, cfg);
         }
     }
 }
@@ -272,58 +244,35 @@ mod tests {
         crate::media::font::load_system_cjk_font()
     }
 
+    fn ink_in(frame: &RgbaFrame, x0: u32, y0: u32, x1: u32, y1: u32) -> bool {
+        for y in y0..y1.min(frame.height) {
+            for x in x0..x1.min(frame.width) {
+                let idx = ((y * frame.width + x) * 4) as usize;
+                if frame.data[idx..idx + 4] != [0, 0, 0, 0] {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     #[test]
-    fn compose_changes_pixels_and_respects_disable() {
+    fn compose_places_date_time_and_project() {
         let Some((bytes, idx)) = test_font() else {
             return; // 无系统字体环境跳过
         };
         let renderer = OverlayRenderer::from_font_bytes(bytes, idx).unwrap();
-        let cfg = OverlayConfig {
-            show_project: true,
-            show_rec: true,
-            ..Default::default()
-        };
+        let cfg = OverlayConfig::default();
+        assert_eq!(cfg.font_size, 50.0);
         let now = Local.with_ymd_and_hms(2026, 12, 30, 20, 15, 42).unwrap();
-
-        // 关闭时不改任何像素
-        let mut frame = RgbaFrame::synthetic(640, 360);
-        let before = frame.data.clone();
-        renderer.compose(
-            &mut frame,
-            &OverlayConfig {
-                enabled: false,
-                ..cfg.clone()
-            },
-            "测试项目",
-            now,
-        );
-        assert_eq!(frame.data, before);
-
-        // 开启时左上角区域被绘制
-        let mut frame = RgbaFrame::synthetic(640, 360);
+        let mut frame = RgbaFrame::new(1280, 720);
         renderer.compose(&mut frame, &cfg, "测试项目", now);
-        assert_ne!(frame.data, before);
-        // 右下角远离叠加区域，像素保持原样
-        let corner_idx = ((340 * 640 + 620) * 4) as usize;
-        assert_eq!(&frame.data[corner_idx..corner_idx + 4], &before[corner_idx..corner_idx + 4]);
-    }
 
-    #[test]
-    fn position_bottom_right_draws_in_bottom_right() {
-        let Some((bytes, idx)) = test_font() else {
-            return;
-        };
-        let renderer = OverlayRenderer::from_font_bytes(bytes, idx).unwrap();
-        let cfg = OverlayConfig {
-            position: OverlayPosition::BottomRight,
-            ..Default::default()
-        };
-        let now = Local.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap();
-        let mut frame = RgbaFrame::new(640, 360);
-        renderer.compose(&mut frame, &cfg, "P", now);
-        // 左上角区域应为空（全透明 0）
-        assert!(frame.data[..400].iter().all(|&b| b == 0));
-        // 右下角应有绘制像素
-        assert!(frame.data.iter().any(|&b| b != 0));
+        // 日期在左上角、时间在左下角、项目名称在右上角
+        assert!(ink_in(&frame, 0, 0, 600, 150), "左上角应有日期");
+        assert!(ink_in(&frame, 0, 500, 600, 720), "左下角应有时间");
+        assert!(ink_in(&frame, 880, 0, 1280, 150), "右上角应有项目名");
+        // 右下角不应有叠加内容
+        assert!(!ink_in(&frame, 880, 500, 1280, 720), "右下角应为空");
     }
 }
