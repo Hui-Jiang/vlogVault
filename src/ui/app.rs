@@ -55,6 +55,7 @@ pub struct VaultApp {
     playback: Option<PlaybackSession>,
     player_texture: Option<egui::TextureHandle>,
     record_error: Option<String>,
+    record_notice: Option<String>,
 
     last_activity: Instant,
     auto_lock_secs: u64,
@@ -93,6 +94,7 @@ impl VaultApp {
             playback: None,
             player_texture: None,
             record_error: None,
+            record_notice: None,
             last_activity: Instant::now(),
             auto_lock_secs: 5 * 60,
             status: None,
@@ -116,6 +118,7 @@ impl VaultApp {
         self.cooldown_until = None;
         self.rename_target = None;
         self.delete_confirm = None;
+        self.record_notice = None;
         self.status = Some(reason.to_string());
         self.last_activity = Instant::now();
     }
@@ -534,32 +537,37 @@ impl VaultApp {
                             matches!(&self.rename_target, Some((rid, _)) if *rid == id);
                         theme::card(ui, |ui| {
                             if is_renaming {
-                                let mut buf = self
-                                    .rename_target
-                                    .as_ref()
-                                    .map(|(_, b)| b.clone())
-                                    .unwrap_or_default();
                                 let mut save = false;
                                 let mut cancel = false;
                                 ui.label(
                                     RichText::new("重命名项目").size(12.5).color(theme::TEXT_DIM),
                                 );
                                 ui.add_space(8.0);
-                                ui.horizontal(|ui| {
-                                    theme::text_input(ui, &mut buf, "项目名称", 300.0);
-                                    if theme::button(ui, Btn::Primary, "保存", 80.0, 36.0)
-                                        .clicked()
-                                    {
-                                        save = true;
-                                    }
-                                    if theme::button(ui, Btn::Secondary, "取消", 80.0, 36.0)
-                                        .clicked()
-                                    {
-                                        cancel = true;
-                                    }
-                                });
+                                if let Some((_, buf)) = self.rename_target.as_mut() {
+                                    ui.horizontal(|ui| {
+                                        let resp =
+                                            theme::text_input(ui, buf, "项目名称", 300.0);
+                                        if resp.lost_focus()
+                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                        {
+                                            save = true;
+                                        }
+                                        if theme::button(ui, Btn::Primary, "保存", 80.0, 36.0)
+                                            .clicked()
+                                        {
+                                            save = true;
+                                        }
+                                        if theme::button(ui, Btn::Secondary, "取消", 80.0, 36.0)
+                                            .clicked()
+                                        {
+                                            cancel = true;
+                                        }
+                                    });
+                                }
                                 if save {
-                                    rename_save = Some((id, buf));
+                                    if let Some((rid, buf)) = &self.rename_target {
+                                        rename_save = Some((*rid, buf.clone()));
+                                    }
                                 }
                                 if cancel {
                                     rename_cancel = true;
@@ -868,6 +876,7 @@ impl VaultApp {
                 }
                 self.preview_session.take();
                 self.preview_texture = None;
+                self.record_notice = None;
                 self.screen = Screen::ProjectDetail(project_id);
             }
             ui.add_space(12.0);
@@ -920,6 +929,10 @@ impl VaultApp {
                         audio_error.clone().unwrap_or_default()
                     ),
                 );
+                ui.add_space(10.0);
+            }
+            if let Some(msg) = &self.record_notice {
+                theme::banner(ui, Tone::Success, msg);
                 ui.add_space(10.0);
             }
             ui.add_space(4.0);
@@ -1077,6 +1090,7 @@ impl VaultApp {
 
     fn start_recording_click(&mut self, _project_id: ProjectId) {
         self.record_error = None;
+        self.record_notice = None;
         let Some(vault) = self.vault.as_mut() else {
             return;
         };
@@ -1128,8 +1142,13 @@ impl VaultApp {
         };
         match vault.commit_new_item(item) {
             Ok(()) => {
-                self.status = Some(format!("已保存到项目（{}）", fmt_duration(result.duration_ms)));
+                let msg = format!(
+                    "录制已完成，已保存到项目（{}）",
+                    fmt_duration(result.duration_ms)
+                );
+                self.status = Some(msg.clone());
                 self.record_error = None;
+                self.record_notice = Some(msg);
                 true
             }
             Err(e) => {
@@ -1212,16 +1231,6 @@ impl VaultApp {
                 let _ = theme::chip(ui, item.kind.label(), kind_fg, kind_bg, kind_border);
                 ui.add_space(2.0);
                 ui.label(RichText::new(&item.title).size(21.0).color(theme::TEXT));
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(format!(
-                        "{} · {}",
-                        fmt_duration(item.duration_ms),
-                        fmt_size(item.size_bytes)
-                    ))
-                    .size(13.0)
-                    .color(theme::TEXT_DIM),
-                );
             });
             ui.add_space(14.0);
 

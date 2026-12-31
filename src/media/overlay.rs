@@ -46,7 +46,7 @@ impl RgbaFrame {
 
 /// 画面叠加信息配置（烧录进视频画面，预览与录像一致）。
 ///
-/// 固定版式：日期左上角、时间左下角、项目名称右上角，字号默认 50，
+/// 固定版式：日期左上角、时间右上角、项目名称左下角，字号默认 50，
 /// 白字 + 半透明黑底。
 #[derive(Debug, Clone)]
 pub struct OverlayConfig {
@@ -159,7 +159,7 @@ impl OverlayRenderer {
     }
 
     /// 把叠加信息合成到 `frame` 上（原地修改像素）：
-    /// 日期左上角、时间左下角、项目名称右上角。
+    /// 日期左上角、时间右上角、项目名称左下角。
     pub fn compose(
         &self,
         frame: &mut RgbaFrame,
@@ -181,16 +181,16 @@ impl OverlayRenderer {
         let date = now.format("%Y-%m-%d").to_string();
         self.draw_label(frame, &date, margin, margin, font_size, cfg);
 
-        // 时间：左下角
+        // 时间：右上角
         let time = now.format("%H:%M:%S").to_string();
-        let time_y = (frame_h - margin - box_h).max(0.0);
-        self.draw_label(frame, &time, margin, time_y, font_size, cfg);
+        let time_w = self.measure_width(&time, font_size) + pad * 2.0;
+        let time_x = (frame_w - margin - time_w).max(0.0);
+        self.draw_label(frame, &time, time_x, margin, font_size, cfg);
 
-        // 项目名称：右上角
+        // 项目名称：左下角
         if !project_name.is_empty() {
-            let box_w = self.measure_width(project_name, font_size) + pad * 2.0;
-            let x = (frame_w - margin - box_w).max(0.0);
-            self.draw_label(frame, project_name, x, margin, font_size, cfg);
+            let project_y = (frame_h - margin - box_h).max(0.0);
+            self.draw_label(frame, project_name, margin, project_y, font_size, cfg);
         }
     }
 }
@@ -268,10 +268,10 @@ mod tests {
         let mut frame = RgbaFrame::new(1280, 720);
         renderer.compose(&mut frame, &cfg, "测试项目", now);
 
-        // 日期在左上角、时间在左下角、项目名称在右上角
+        // 日期在左上角、时间在右上角、项目名称在左下角
         assert!(ink_in(&frame, 0, 0, 600, 150), "左上角应有日期");
-        assert!(ink_in(&frame, 0, 500, 600, 720), "左下角应有时间");
-        assert!(ink_in(&frame, 880, 0, 1280, 150), "右上角应有项目名");
+        assert!(ink_in(&frame, 880, 0, 1280, 150), "右上角应有时间");
+        assert!(ink_in(&frame, 0, 500, 600, 720), "左下角应有项目名");
         // 右下角不应有叠加内容
         assert!(!ink_in(&frame, 880, 500, 1280, 720), "右下角应为空");
     }
