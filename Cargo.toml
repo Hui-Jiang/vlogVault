@@ -1,0 +1,28 @@
+[package]
+name = "vlogvault"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+argon2 = "0.5"
+aes-gcm = "0.10"
+hkdf = "0.12"
+sha2 = "0.10"
+rand = "0.8"
+zeroize = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+postcard = { version = "1", features = ["alloc"] }
+thiserror = "2"
+chrono = "0.4"
+ab_glyph = "0.2"
+eframe = "0.31"
+kessel-video = { version = "0.1", default-features = false, features = ["windows"] }
+ruaac = "0.2"
+cpal = "0.17"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
